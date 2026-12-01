@@ -85,72 +85,85 @@
 
 <script>
   // =====================================================================
-  // RECEIPT-DATE MODEL (rebuilt Nov 11, 2026).
+  // MAIN-LINE MODEL (rebuilt Nov 25, 2026). All waits are measured from
+  // the actual receipt date, recovered from case numbers.
   //
-  // What changed and why:
+  // Why this replaced the Nov 11 version ("receipt date + typical wait"):
   //
-  // The earlier model tracked the "center" of the older group using the
-  // date of each case's last status update, then projected how fast that
-  // center moved (a regression on weekly medians) and added a flat
-  // adjustment to line up with USCIS. A walk-forward backtest over the last
-  // three months showed two problems:
-  //   - The weekly center swings by two to three weeks from noise alone.
-  //   - Projecting a pace from it was the least accurate of the methods
-  //     tested and leaned optimistic by 6 days one week out and almost 40
-  //     days four weeks out, because it kept carrying August's catch-up
-  //     forward. It only stayed close because the pace was lowered by hand
-  //     every week.
+  //  - That version assumed the older group's wait stays flat. A longer
+  //    walk-forward test (snapshots since Aug 9, looking 1 to 10 weeks
+  //    ahead) shows flat is fine for 1 to 4 weeks but runs 18 to 29 days
+  //    short at 5 to 10 weeks. Adding 3 to 4 days per week removes the
+  //    bias and halves the error at those horizons.
+  //  - The "typical wait" mixed two different things: the main line, and
+  //    out-of-order batches of May to July filings approved at 4 to 6.5
+  //    months. The batches pulled the median down and hid how far back the
+  //    main line really is.
   //
-  // This version measures every case from its actual receipt date, the same
-  // way USCIS measures processing time. Receipt dates are recovered from
-  // case numbers, which run in order of receipt (checked against 447 cases
-  // with a known filed date: median error under 1 day, 90% within 4 days).
+  // What the data shows now:
   //
-  // Two tracks, as before:
+  //  1. FAST TRACK. About 27 days from receipt (90% by day 32). Roughly
+  //     4 in 10 approvals in recent weeks.
   //
-  //  1. FAST TRACK. Recent filings approved in about 27 days from receipt
-  //     (middle half 25 to 30 days, 95% by day 38). About 1 in 5 approvals
-  //     through the summer, about 1 in 3 in recent weeks. Almost nothing is
-  //     approved between day 45 and day 120.
+  //  2. MAIN LINE. The front of the older group (the 75th percentile
+  //     receipt date among approvals older than 200 days) by week:
+  //     Mar 13, Mar 16, Mar 18, Mar 20, Mar 23, Mar 25, Mar 27 over the
+  //     seven weeks to Nov 27. That is about 2.5 receipt-days per week, so the wait at
+  //     the front has risen steadily: 215, 219, 224, 229, 233, 238, 243
+  //     days, about 4 to 5 days per week. The Nov 25 model predicted 242
+  //     for the Nov 22 week. Almost no
+  //     April filings have been approved yet outside the fast track.
   //
-  //  2. OLDER GROUP. Everything else. The typical wait from receipt for the
-  //     older group, by approval week: 218, 223, 225, 227 days over the four
-  //     weeks ending Nov 7. The estimate is simply receipt date plus the
-  //     pooled three-week median (227 days, about 7.5 months). In the
-  //     backtest, "the wait stays what it is now" beat every trend
-  //     projection. It still ran a few days short because waits were rising,
-  //     so the far end of the window assumes waits keep growing by about
-  //     3 days per week (the recent four-week rate).
+  //  3. EARLY BATCHES. Each week some filings are approved ahead of the
+  //     main line: 380, 425, 554 and 673 in the last four weeks. Through
+  //     mid November these were May to July filings (waiting 120 to 200
+  //     days). In the Nov 22 week they reached August and September filings
+  //     (waiting 75 to 110 days), so the range now starts at 75 days. That is very roughly 2% per week of the people
+  //     in that range (the true share depends on how many are pending,
+  //     which this data cannot see).
   //
-  // Walk-forward check of this model: the window held 73% to 84% of
-  // older-group approvals one to seven weeks ahead.
+  // The estimate for someone the main line has not reached:
+  //   approval comes when their time since receipt equals the wait at the
+  //   front. The wait at the front starts at FRONT_LAG on FRONT_ASOF and
+  //   keeps rising.
+  //     MOST LIKELY: the rise is RISE days per week at first and eases off
+  //       gradually (time constant TAU weeks). The easing is a judgment
+  //       call, not a measurement: waits cannot grow forever, and USCIS
+  //       has pushed back before (June), but nothing in the data says when.
+  //     FAR END: the rise continues at RISE days per week with no easing.
+  //     EARLY END: the wait at the front stops rising today.
   //
-  // KNOWN LIMITATION: this data contains approved cases only. Applications
-  // still pending are invisible to it, so estimates describe when approved
-  // cases were approved, not the odds that any given case will be.
+  // KNOWN LIMITATION: approved cases only. Pending cases are invisible, so
+  // these are projections of the line, not measured odds.
   //
-  // WEEKLY UPDATE: set OLDER_WAIT to the pooled three-week median receipt
-  // wait of the older group, HIGH_GROWTH to the recent weekly rise in that
-  // wait (0 to 4), FAST_WAIT to the fast-track median, and the data stamp.
+  // WEEKLY UPDATE: FRONT_LAG and FRONT_ASOF (midweek date minus the 75th
+  // percentile receipt date of approvals older than 200 days), RISE (weekly
+  // change in that lag over the last 6 to 8 weeks), FAST_*, the data stamp.
   // =====================================================================
   const D = {
-    LATEST_APPROVAL_WEEK:  '2026-11-06',
+    LATEST_APPROVAL_WEEK:  '2026-11-27',
 
-    FAST_WAIT:             27,    // days from receipt, fast-track median (five weeks to Nov 7)
+    FAST_WAIT:             27,    // days from receipt, fast-track median
     FAST_LOW:              23,    // 10th percentile
-    FAST_HIGH:             38,    // 95th percentile
+    FAST_HIGH:             35,    // just past the 95th percentile
     FAST_MAX:              45,    // after this the fast track has almost certainly passed
 
-    OLDER_WAIT:            227,   // days from receipt, older-group median, three weeks to Nov 7
-    HIGH_GROWTH:           3,     // days per week the older wait could keep rising (far end only)
-    VERY_OLD:              330,   // days
+    FRONT_LAG:             243,   // days from receipt at the front of the main line
+    FRONT_ASOF:            '2026-11-25',
+    RISE:                  4,     // days per week the wait at the front is rising
+    TAU:                   30,    // weeks; how gradually the rise eases off (most likely only)
 
+    EARLY_FROM:            75,    // early batches have been hitting waits of 75
+    EARLY_TO:              200,   //   to 200 days
+    EARLY_RATE:            0.02,  // rough share approved early per week in that range
+
+    VERY_OLD:              330,   // days
     ANCHOR_LAG:            4,     // days of headroom when "around now"
     BAND_LOW:              20,
     BAND_HIGH:             42,
 
-    N_WEEKS:               39,
-    N_CASES:               68451,
+    N_WEEKS:               42,
+    N_CASES:               74688,
   };
   // =====================================================================
 
@@ -166,24 +179,43 @@
 
   const LATEST_AW = new Date(D.LATEST_APPROVAL_WEEK + 'T00:00:00');
 
-  // Older-group timeline for a receipt date: most likely date and far end.
+  const ASOF = new Date(D.FRONT_ASOF + 'T00:00:00');
+
+  // Days after FRONT_ASOF until the main line reaches a receipt date.
+  // mode: 'flat' (wait stops rising), 'eased' (most likely), 'steady' (far end).
+  function reachDays(sd, mode) {
+    const gap = D.FRONT_LAG - dayDiff(sd, ASOF);       // days short of the front on ASOF
+    if (gap <= 0) return 0;
+    if (mode === 'flat') return gap;
+    if (mode === 'steady') return gap / (1 - D.RISE / 7);
+    let r = gap;                                       // solve r = gap + rise(r)
+    for (let i = 0; i < 60; i++) r = gap + D.RISE * D.TAU * (1 - Math.exp(-(r / 7) / D.TAU));
+    return r;
+  }
+
   function olderTimeline(sd, today) {
     const soon = addDays(today, D.ANCHOR_LAG);
-    const typical = addDays(sd, D.OLDER_WAIT);
-    const mid = later(typical, soon);
-    // Far end: if waits keep rising by HIGH_GROWTH days per week, the days
-    // still to go stretch by 1 / (1 - growth/7).
-    const remaining = Math.max(0, dayDiff(today, typical));
-    const stretched = addDays(today, remaining / (1 - D.HIGH_GROWTH / 7));
-    const high = later(addDays(mid, D.BAND_HIGH), stretched);
-    return { mid, high, remaining };
+    const reached = reachDays(sd, 'eased') <= dayDiff(ASOF, today) + D.ANCHOR_LAG;
+    const mid = later(addDays(ASOF, reachDays(sd, 'eased')), soon);
+    const low = later(addDays(ASOF, reachDays(sd, 'flat') - D.BAND_LOW), today);
+    const high = later(addDays(ASOF, reachDays(sd, 'steady') + 14), addDays(mid, D.BAND_HIGH));
+    return { mid, low, high, reached };
+  }
+
+  // Rough chance of an early batch approval before the window opens.
+  function earlyChance(sd, today, low) {
+    const from = later(addDays(sd, D.EARLY_FROM), today);
+    const lowEnd = addDays(sd, D.EARLY_TO);
+    const to = low < lowEnd ? low : lowEnd;
+    const weeks = Math.max(0, dayDiff(from, to)) / 7;
+    return 1 - Math.exp(-D.EARLY_RATE * weeks);
   }
 
   function estimate(sd, today) {
     const age = dayDiff(sd, today);
     const soon = addDays(today, D.ANCHOR_LAG);
     const older = olderTimeline(sd, today);
-    let zone, mid, low, high;
+    let zone, mid, low, high, early = 0;
 
     if (age < D.FAST_WAIT) {
       zone = 'fast';
@@ -196,15 +228,13 @@
       low = today;
       high = later(addDays(sd, D.FAST_MAX), addDays(soon, 7));
     } else {
-      mid = older.mid;
-      high = older.high;
-      low = later(addDays(mid, -D.BAND_LOW), today);
+      mid = older.mid; low = older.low; high = older.high;
       if (age > D.VERY_OLD) zone = 'veryold';
-      else if (age >= D.OLDER_WAIT) zone = 'behind';
-      else if (older.remaining <= 35) zone = 'current';
-      else zone = 'gap';
+      else if (older.reached) zone = 'behind';
+      else if (dayDiff(today, mid) <= 35) zone = 'current';
+      else { zone = 'gap'; early = earlyChance(sd, today, low); }
     }
-    return { zone, age, mid: toWeekday(mid), low: toWeekday(low), high: toWeekday(high),
+    return { zone, age, early, mid: toWeekday(mid), low: toWeekday(low), high: toWeekday(high),
              olderMid: toWeekday(older.mid) };
   }
 
@@ -222,15 +252,15 @@
 
     const T = {
       fast:    ['<div class="tag soon">Fast track</div>',
-        `You applied recently, so you are in the group USCIS usually approves fastest. Recent applications have been approved in about ${D.FAST_WAIT} days from the receipt date, and that has held steady for over three months. Not everyone gets the fast track. If you are not approved by about ${D.FAST_MAX} days after applying, it has most likely passed you, and you would be approved with the older group instead.`],
+        `You applied recently, so you are in the group USCIS usually approves fastest. Recent applications have been approved in about ${D.FAST_WAIT} days from the receipt date, and that has held steady for four months. Not everyone gets the fast track. If you are not approved by about ${D.FAST_MAX} days after applying, it has most likely passed you, and you would be approved with the older group instead.`],
       fastwin: ['<div class="tag soon">Fast track window</div>',
         `You are past the typical fast-track wait but still inside the window where fast-track approvals happen, so your approval could come any day. If it has not come by about ${D.FAST_MAX} days after you applied, the fast track has most likely passed you, and you would be approved with the older group instead.`],
       behind:  ['<div class="tag soon">Older group, being worked now</div>',
-        `You have waited as long as, or longer than, the typical person being approved from the older group right now. People who applied around your date are being approved every week. Your case may be one that needs a little extra time, but it is in the group being worked on.`],
+        `The main line has reached your application date. People who applied around when you did are being approved every week, though it is taking several weeks to work through each stretch of dates. Your case is in the group being worked on now.`],
       current: ['<div class="tag soon">Older group, coming up</div>',
-        `You are close to the typical wait for the older group, so people who applied around your date are starting to be approved now.`],
-      gap:     ['<div class="tag wait">Waiting for the older group</div>',
-        `You applied long enough ago that the fast track has most likely passed you, and you have not yet waited as long as the people being approved from the older group right now. Very few cases are approved at this stage, so not seeing movement is normal and does not mean anything is wrong. The estimate is your application date plus the current typical wait for the older group. The far end of the window allows for waits continuing to rise.`],
+        `The main line is close to your application date, so people who applied around when you did should start being approved soon.`],
+      gap:     ['<div class="tag wait">Waiting for the main line</div>',
+        `The fast track has most likely passed you, and the main line has not reached your application date yet. Right now it is working on applications from around ${fmt(addDays(ASOF, -D.FRONT_LAG))} and moving forward slowly, so the wait keeps growing for people further back. The most likely date assumes that growth gradually eases off. The far end of the window assumes it does not. Not seeing movement right now is normal and does not mean anything is wrong.` + (e.early >= 0.05 ? ` There is also a chance of being approved early: each week some people in your position are approved in batches ahead of the main line. Very roughly, that is about a ${Math.round(e.early * 20) * 5}% chance before this window opens.` : '')],
       veryold: ['<div class="tag wait">Well outside the normal pattern</div>',
         `Very few cases this old are still being approved each week. If your case is still pending, something specific to it is most likely holding it, such as additional review or a request for evidence. It may be worth contacting USCIS or an immigration attorney.`],
     };
@@ -252,9 +282,9 @@
     `;
 
     note.innerHTML = `${why} ${timing} ` +
-      `How this works: USCIS is running two tracks. New applications that get the fast track are approved in about ${D.FAST_WAIT} days. Everyone else is approved with the older group, where the typical wait right now is about ${D.OLDER_WAIT} days (${months(D.OLDER_WAIT)} months) from the receipt date. In the latest week of data, people approved from the older group had typically applied around ${fmt(addDays(LATEST_AW, -D.OLDER_WAIT))}. USCIS itself says 80% of DACA renewals finish within 7 months, so current waits are running a little past that. ` +
+      `How this works: USCIS is running two tracks. New applications that get the fast track are approved in about ${D.FAST_WAIT} days. Everyone else waits for the main line, which works through older applications roughly in order. As of ${fmt(ASOF)}, the main line had reached applications from around ${fmt(addDays(ASOF, -D.FRONT_LAG))}, a wait of about ${D.FRONT_LAG} days (${months(D.FRONT_LAG)} months), and that wait has been growing by about ${D.RISE} days a week. USCIS itself says 80% of DACA renewals finish within 7 months, so the main line is running past that. ` +
       `Waits are measured from your receipt date, the same way USCIS measures them. ` +
-      `The window covers roughly 3 in 4 cases. Real approvals for the same date spread out over several weeks, and the far end allows for waits continuing to rise. ` +
+      `The window is wide for people further back because nobody can know whether the line keeps slowing, holds, or gets a surge of approvals like the one in June. ` +
       `This is an average across thousands of cases, not a promise about yours. My data only includes approved cases, so it cannot measure the odds for a case that is still pending. Your own case can move faster or slower depending on your background check, RFEs, country of origin, and other factors.`;
   }
 
