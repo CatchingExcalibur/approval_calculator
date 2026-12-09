@@ -107,18 +107,22 @@
   //
   //  2. MAIN LINE. The front of the older group (the 75th percentile
   //     receipt date among approvals older than 200 days) by week:
-  //     Mar 13, Mar 16, Mar 18, Mar 20, Mar 23, Mar 25, Mar 27 over the
-  //     seven weeks to Nov 27. That is about 2.5 receipt-days per week, so the wait at
-  //     the front has risen steadily: 215, 219, 224, 229, 233, 238, 243
-  //     days, about 4 to 5 days per week. The Nov 25 model predicted 242
-  //     for the Nov 22 week. Almost no
+  //     Mar 13, Mar 16, Mar 18, Mar 20, Mar 23, Mar 25, Mar 27, Mar 27
+  //     over the eight weeks to Dec 4. That is about 2.5 receipt-days per week, so the wait at
+  //     the front has risen steadily: 215, 219, 224, 229, 233, 238, 243,
+  //     250 days, about 4 to 5 days per week (7 in the Nov 29 week, when the
+  //     front did not move). The model predicted 247 for that week. Almost no
   //     April filings have been approved yet outside the fast track.
   //
   //  3. EARLY BATCHES. Each week some filings are approved ahead of the
   //     main line: 380, 425, 554 and 673 in the last four weeks. Through
   //     mid November these were May to July filings (waiting 120 to 200
   //     days). In the Nov 22 week they reached August and September filings
-  //     (waiting 75 to 110 days), so the range now starts at 75 days. That is very roughly 2% per week of the people
+  //     (waiting 75 to 110 days). In the Nov 29 week, 753 early approvals
+  //     reached October filings that missed the fast track (waiting 46 to
+  //     62 days), so the range now starts at 46 days. EARLY_RATE raised
+  //     from 0.02 to 0.03 after five straight weeks of growth (380, 425,
+  //     554, 673, 753). Still a rough judgment: pending counts are unknown. That is very roughly 2% per week of the people
   //     in that range (the true share depends on how many are pending,
   //     which this data cannot see).
   //
@@ -141,29 +145,29 @@
   // change in that lag over the last 6 to 8 weeks), FAST_*, the data stamp.
   // =====================================================================
   const D = {
-    LATEST_APPROVAL_WEEK:  '2026-11-27',
+    LATEST_APPROVAL_WEEK:  '2026-12-04',
 
     FAST_WAIT:             27,    // days from receipt, fast-track median
     FAST_LOW:              23,    // 10th percentile
     FAST_HIGH:             35,    // just past the 95th percentile
     FAST_MAX:              45,    // after this the fast track has almost certainly passed
 
-    FRONT_LAG:             243,   // days from receipt at the front of the main line
-    FRONT_ASOF:            '2026-11-25',
+    FRONT_LAG:             250,   // days from receipt at the front of the main line
+    FRONT_ASOF:            '2026-12-02',
     RISE:                  4,     // days per week the wait at the front is rising
     TAU:                   30,    // weeks; how gradually the rise eases off (most likely only)
 
-    EARLY_FROM:            75,    // early batches have been hitting waits of 75
+    EARLY_FROM:            46,    // early batches have been hitting waits of 46
     EARLY_TO:              200,   //   to 200 days
-    EARLY_RATE:            0.02,  // rough share approved early per week in that range
+    EARLY_RATE:            0.03,  // rough share approved early per week in that range
 
     VERY_OLD:              330,   // days
     ANCHOR_LAG:            4,     // days of headroom when "around now"
     BAND_LOW:              20,
     BAND_HIGH:             42,
 
-    N_WEEKS:               42,
-    N_CASES:               74688,
+    N_WEEKS:               43,
+    N_CASES:               77325,
   };
   // =====================================================================
 
